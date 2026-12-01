@@ -1,52 +1,50 @@
 # GPT_solve_at_capacity
 
-Codex 出现下面两种提示时，用这个项目把请求改送到 `us_cr` 调度：
+在 Codex 返回容量错误时，为请求附加调度头 `x-openai-account-routing-override: us_cr`。
+
+适用于以下提示：
 
 - `Selected model is at capacity`
 - `servers are currently overloaded`
 
-改的只有调度。账号、额度、接口都不变。
+## 效果
 
-## 改完之后，请求变成什么样
-
-Codex 仍然请求 `https://chatgpt.com/backend-api/codex`，仍然使用本机已有的 ChatGPT 登录。多出来的只有请求头：
+启用后，请求仍发往 `https://chatgpt.com/backend-api/codex`，并继续使用本机 ChatGPT 登录态。新增请求头如下：
 
 ```http
 x-openai-account-routing-override: us_cr
 ```
 
-因此：
+- 用量计入当前 ChatGPT 账号的 Codex 额度。
+- 配置中不写入 OpenAI API key，请求也不发往 `api.openai.com`。
+- 客户端以自定义提供方接入，界面显示为 API 登录。计费账号保持不变。
+- Fast 模式由 `service_tier = "priority"` 控制。本项目不修改该项。
 
-- 扣的是这个 ChatGPT 账号的 Codex 额度，不是 OpenAI API 按量计费。
-- 不需要 OpenAI API key，也不会把请求发到 `api.openai.com`。
-- 界面会变成「自定义提供方 / API 登录」的样子。这是客户端的接入方式变了，计费账号没有变。
-- Fast 模式是另一项设置，`service_tier = "priority"`。本项目不改它。
+## 原理
 
-## 为什么不能只在配置里加这一行
+官方登录、自定义提供方与 CC Switch 都会覆盖直接写入的请求头，因此需要按下列约束接入。
 
-官方 Codex 登录、自定义提供方、CC Switch 会先后把这一行拿掉或盖掉。所以要绕开它们，而不是把请求头写进原来的官方配置。
+1. **官方登录会移除该请求头。** 账号路由为 `NO_CONSTRAINT` 时，Codex 在路由发现后删除 `x-openai-account-routing-override`。提供方若为官方登录且 `requires_openai_auth = true`，该请求头不会到达服务端。
+2. **自定义提供方通过外部命令取得令牌。** 脱离官方登录后，Codex 不再读取 ChatGPT 登录态，只接受外部命令打印的访问令牌。`uscr_token.py` 在每次请求前执行：从 `~/.codex/auth.json` 读取 access token 并输出到标准输出。令牌不写入 `config.toml`。若 `auth.json` 不存在，脚本再读取 CC Switch 的登录备份。
+3. **CC Switch 在保存或切换供应商时重写 `config.toml`。** 仅修改磁盘文件会在下一次保存时丢失。配置应写入 CC Switch 的供应商配置。CC Switch 将提供方名称写为 `custom`。切换前需开启「非接管切换时保留官方登录」，否则 `auth.json` 会被移走，脚本无法读取令牌。
 
-1. **官方登录会删掉这个头。** 账号检查结果是 `NO_CONSTRAINT` 时，Codex 发现后会清掉 `x-openai-account-routing-override`。写成官方提供方，并且 `requires_openai_auth = true`，这个头到不了服务器。
-2. **自定义提供方不会自己登录。** 绕开官方登录后，Codex 不再读取 ChatGPT 登录态，只接受一条外部命令打印出来的令牌。`uscr_token.py` 做的就是这件事：Codex 发请求前运行它，它从 `~/.codex/auth.json` 读出当前 access token 并打印。令牌不写进 `config.toml`。`auth.json` 被挪走时，脚本再去读 CC Switch 的登录备份。
-3. **CC Switch 会重写整个 `config.toml`。** 保存或切换供应商时，磁盘上的手改会消失。配置要写在 CC Switch 的供应商框里。它会把提供方名写成 `custom`。切换前要打开「非接管切换时保留官方登录」，否则 `auth.json` 会被挪走，脚本就读不到令牌。
+## 使用条件
 
-## 先看你用不用 CC Switch
-
-家里有下面任一文件，就用「用了 CC Switch」：
+存在以下任一文件时，按 [CC Switch](#cc-switch) 配置：
 
 - `~/.cc-switch/cc-switch.db`
 - `~/.cc-switch/settings.json`
 - Windows：`%USERPROFILE%\.cc-switch\` 下的同名文件
 
-没有这些文件，才用后面的脚本直接改 `~/.codex`。
+上述文件均不存在时，按 [直接修改配置](#直接修改配置) 使用脚本。脚本需要 Python 3。Codex 配置目录默认为 `~/.codex`，可通过环境变量 `CODEX_HOME` 指定。
 
-## 用了 CC Switch
+## CC Switch
 
-不要运行 `apply`。CC Switch 下次保存会把脚本写进去的内容盖掉。
+使用 CC Switch 时不要执行 `apply`。CC Switch 会在下次保存时覆盖脚本写入的内容。
 
-1. 打开「非接管切换时保留官方登录」。
-2. 在 Codex 供应商里新建或编辑一个供应商。API Key 留空。
-3. 把原来的全局配置留在配置里，包括 `service_tier`、`model`、插件、MCP、项目信任。供应商部分改成：
+1. 开启「非接管切换时保留官方登录」。
+2. 在 Codex 供应商中新建或编辑供应商。API Key 留空。
+3. 保留原有全局配置，包括 `service_tier`、`model`、插件、MCP 与项目信任。供应商片段使用：
 
 ```toml
 model_provider = "custom"
@@ -58,31 +56,29 @@ wire_api = "responses"
 
 [model_providers.custom.http_headers]
 "x-openai-account-routing-override" = "us_cr"
-"ChatGPT-Account-Id" = "<auth.json 里的 tokens.account_id>"
+"ChatGPT-Account-Id" = "<tokens.account_id>"
 
 [model_providers.custom.auth]
 command = "python3"
-args = ["<家目录>/.codex/uscr_token.py"]
+args = ["<CODEX_HOME>/uscr_token.py"]
 timeout_ms = 5000
 refresh_interval_ms = 0
 ```
 
-不要写 `requires_openai_auth`。写成 `true` 时，桌面端会删掉 `us_cr`。CC Switch 也会删掉 `false`，缺省就是 `false`。
+配置中不要加入 `requires_openai_auth`。该值为 `true` 时，桌面端会移除 `us_cr`。CC Switch 会删除值为 `false` 的同名项，缺省即为 `false`。
 
-4. `ChatGPT-Account-Id` 从 `~/.codex/auth.json` 的 `tokens.account_id` 复制。`args` 用正斜杠，指向本机的 `uscr_token.py`。
-5. 在 CC Switch 里保存，切换到这个供应商。
-6. 完全退出 Codex，包括托盘，再新开一个对话。已经打开的旧对话仍走创建时的提供方。
+4. `ChatGPT-Account-Id` 取自 `~/.codex/auth.json` 的 `tokens.account_id`。`args` 使用正斜杠，并指向本机 `uscr_token.py`。
+5. 在 CC Switch 中保存，并切换到该供应商。
+6. 完全退出 Codex（包括托盘进程），然后新建对话。已有对话继续使用创建时的提供方。
 
-`uscr_token.py` 可以放成这样。把路径换成自己的 `CODEX_HOME`，默认是 `~/.codex`：
+令牌脚本默认路径为 `$CODEX_HOME/uscr_token.py`：
 
 ```python
 import json
 print(json.load(open(r"<CODEX_HOME>/auth.json", encoding="utf-8"))["tokens"]["access_token"])
 ```
 
-## 没有 CC Switch
-
-需要 Python 3。配置目录默认是 `~/.codex`，可以用环境变量 `CODEX_HOME` 换地方。
+## 直接修改配置
 
 ```bash
 python3 codex-uscr-routing/scripts/uscr_routing.py status
@@ -91,16 +87,18 @@ python3 codex-uscr-routing/scripts/uscr_routing.py restore
 python3 codex-uscr-routing/scripts/uscr_routing.py restore --purge
 ```
 
-- `status`：看现在是官方登录还是已经切到 `uscr`。
-- `apply`：写入 `uscr_token.py`，把 `model_provider` 设为 `uscr`。不改当前模型和推理档位。
-- `restore`：回到启用前的提供方，`uscr` 定义先留着。
-- `restore --purge`：连提供方定义、令牌脚本和状态文件一起删除。
+| 命令 | 作用 |
+| --- | --- |
+| `status` | 查看当前提供方是否为 `uscr` |
+| `apply` | 写入 `uscr_token.py`，并将 `model_provider` 设为 `uscr`。不修改模型与推理档位 |
+| `restore` | 恢复启用前的提供方，保留 `uscr` 定义 |
+| `restore --purge` | 同时删除提供方定义、令牌脚本与状态文件 |
 
-改完后完全退出并重启 Codex，再新开一个对话。
+修改完成后，完全退出并重新启动 Codex，再新建对话。
 
-## 给 Agent 的说明
+## Agent 说明
 
-判断 CC Switch、核对保存结果的步骤在 [`codex-uscr-routing/SKILL.md`](codex-uscr-routing/SKILL.md)。
+CC Switch 的判断与保存后核对步骤见 [`codex-uscr-routing/SKILL.md`](codex-uscr-routing/SKILL.md)。
 
 ## 贡献者
 
