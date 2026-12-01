@@ -36,6 +36,10 @@ Fast 模式对应配置里的 `service_tier = "priority"`。脚本不改这一�
 
 说明在 [`codex-uscr-routing/SKILL.md`](codex-uscr-routing/SKILL.md)。
 
+## 贡献者
+
+- [ZHYLAR](https://github.com/ZHYLAR)
+
 ## 许可
 
 [MIT](LICENSE)
