@@ -11,7 +11,13 @@
 - 不读取、不写入 OpenAI API key，也不走 `api.openai.com`。
 - 不打印访问令牌或完整账号 ID。
 
-官方客户端在账号路由为 `NO_CONSTRAINT` 时会去掉这个请求头。脚本因此使用自定义提供方 `uscr` 携带同一个登录令牌。启用后界面会像 API 登录，计费账号不变。
+请求本身只多带一个 `us_cr` 头。流程变复杂，是因为三层软件都会拆掉「只加一行请求头」：
+
+1. **官方登录会删掉这个头。** 账号路由为 `NO_CONSTRAINT` 时，Codex 发现该结果后会清掉 `x-openai-account-routing-override`。必须改走自定义提供方，官方登录流程才不会插手。
+2. **自定义提供方没有内置登录。** 它只认外部命令打印出来的令牌。`uscr_token.py` 从本机 `auth.json` 读出当前 ChatGPT 令牌交给 Codex，令牌不写进配置文件。
+3. **CC Switch 会重写配置。** 直接改 `config.toml` 会在下次保存或切换供应商时被盖掉，所以要写在 CC Switch 的供应商配置里。它还会把提供方名写成 `custom`。没开「非接管切换时保留官方登录」时，切换会把 `auth.json` 挪走。
+
+启用后界面会像 API 登录。这是客户端接入形态，计费账号不变。没有 CC Switch 时，用下面的脚本把提供方写成 `uscr`。有 CC Switch 时不要跑 `apply`，按技能说明填供应商配置。
 
 ## 使用
 
