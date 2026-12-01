@@ -7,6 +7,8 @@
 - `Selected model is at capacity`
 - `servers are currently overloaded`
 
+本仓库是一个 Agent Skill，技能目录为 [`codex-uscr-routing`](codex-uscr-routing/SKILL.md)。将仓库交给 Codex、Cursor 或其他支持 `SKILL.md` 的 Agent 后，由 Agent 读取技能并按当前环境指导操作：判断是否由 CC Switch 管理 Codex，再选择供应商配置或本地脚本。用户按 Agent 给出的步骤执行，不需要自行判断该改哪一层配置。
+
 ## 效果
 
 启用后，请求仍发往 `https://chatgpt.com/backend-api/codex`，并继续使用本机 ChatGPT 登录态。新增请求头如下：
@@ -96,9 +98,9 @@ python3 codex-uscr-routing/scripts/uscr_routing.py restore --purge
 
 修改完成后，完全退出并重新启动 Codex，再新建对话。
 
-## Agent 说明
+## 技能内容
 
-CC Switch 的判断与保存后核对步骤见 [`codex-uscr-routing/SKILL.md`](codex-uscr-routing/SKILL.md)。
+[`codex-uscr-routing/SKILL.md`](codex-uscr-routing/SKILL.md) 供 Agent 执行。其中包含 CC Switch 的判断条件、供应商配置片段、保存后的核对项，以及无 CC Switch 时的脚本命令。Agent 不在回复中输出访问令牌或完整账号 ID。
 
 ## 贡献者
 
